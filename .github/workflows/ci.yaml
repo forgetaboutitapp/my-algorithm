@@ -1,76 +1,66 @@
-# Generated basic setup using chatgpt
-name: CI
+name: Build and deploy scheduler
 
 on:
   push:
     branches:
       - main
-      - '**'  # This will trigger on pushes to any branch
+      - master
     tags:
-      - 'v*'  # This will trigger on version tags
+      - '**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scheduler-index
+  cancel-in-progress: false
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-      - name: Set up Go
-        uses: actions/setup-go@v2
-        with:
-          go-version: '1.24'  # Change to your desired Go version
-      - name: Install rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Build 
-        run: |
-          pwd
-          cd ..
-          git clone  --depth 1 https://github.com/forgetaboutitapp/protobufs
-          cd my-algorithm
-          sudo apt-get install -y protobuf-compiler
-          go install google.golang.org/protobuf/cmd/protoc-gen-go@latest          
-          cargo build --release --target wasm32-unknown-unknown
-           cp ./target/wasm32-unknown-unknown/release/my_algorithm.wasm /tmp
-           git clone  --depth 1 https://github.com/forgetaboutitapp/forget-about-it
-           cd forget-about-it/server
-           go build ./cmd/builder
-           mkdir -p ${{ github.workspace }}/releases
-           ./builder -allocating alloc -author "OrganomagnesiumHalide" -desc "My Custom Algorithm" -freeing "dealloc" -init "init" -license "AGPLv3.0" -mod "env" -version 2 -wasm /tmp/my_algorithm.wasm -website "https://github.com/forgetaboutitapp/my-algorithm" -name "My Algorithm" -download-url "https://github.com/forgetaboutitapp/my-algorithm" -o ${{ github.workspace }}/releases/my-algorithm.json
   deploy:
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-      - name: Set up Go
-        uses: actions/setup-go@v2
-        with:
-          go-version: '1.24'  # Change to your desired Go version
-      - name: Install rust
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Build 
+
+      - name: Install Buf
+        uses: bufbuild/buf-setup-action@v1
+
+      - name: Install protobuf compiler and wasm optimizer
         run: |
-           pwd
-           cd ..
-           git clone  --depth 1 https://github.com/forgetaboutitapp/protobufs
-           cd my-algorithm
-           sudo apt-get install -y protobuf-compiler
-           go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
-           cargo build --release --target wasm32-unknown-unknown
-           cp ./target/wasm32-unknown-unknown/release/my_algorithm.wasm /tmp
-           git clone  --depth 1 https://github.com/forgetaboutitapp/forget-about-it
-           cd forget-about-it/server
-           go build ./cmd/builder
-           mkdir -p ${{ github.workspace }}/releases
-           ./builder -allocating alloc -author "OrganomagnesiumHalide" -desc "My Custom Algorithm" -freeing "dealloc" -init "init" -license "AGPLv3.0" -mod "env" -version 2 -wasm /tmp/my_algorithm.wasm -website "https://github.com/forgetaboutitapp/my-algorithm" -name "My Algorithm" -download-url "https://github.com/forgetaboutitapp/my-algorithm" -o ${{ github.workspace }}/releases/my-algorithm.json
-      - name: Upload release artifacts
-        uses: softprops/action-gh-release@v2
-        with:
-          fail_on_unmatched_files: true
-          token: ${{ secrets.RELEASE_TOKEN }}
-          files: |
-            ${{ github.workspace }}/releases/*
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler binaryen
+
+      - name: Build and minimize WebAssembly
+        run: |
+          cargo build --release --target wasm32-unknown-unknown
+          wasm-opt -Oz --strip-debug --strip-producers \
+            target/wasm32-unknown-unknown/release/my_algorithm.wasm \
+            -o scheduler.wasm
+
+      - name: Prepare deployment branch
+        run: |
+          if git fetch origin _deploy; then
+            git worktree add _deploy FETCH_HEAD
+          else
+            git worktree add --orphan -b _deploy _deploy
+          fi
+
+      - name: Append scheduler to index
+        env:
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python3 scripts/update_deploy_index.py scheduler.wasm _deploy/index.json
+
+      - name: Publish _deploy branch
+        run: |
+          git -C _deploy config user.name "github-actions[bot]"
+          git -C _deploy config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C _deploy add index.json
+          git -C _deploy commit -m "Update scheduler index for ${GITHUB_REF_NAME}"
+          git -C _deploy push origin HEAD:_deploy
