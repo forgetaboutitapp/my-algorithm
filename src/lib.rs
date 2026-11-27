@@ -61,7 +61,7 @@ struct ThickCard {
 pub mod scheduler {
     use core::{concat, env, include};
 
-    include!(concat!(env!("OUT_DIR"), "/scheduler.rs"));
+    include!(concat!(env!("OUT_DIR"), "/scheduler.v1.rs"));
 }
 type Timestamp = u64;
 type CardId = u32;
