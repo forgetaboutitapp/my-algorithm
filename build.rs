@@ -3,7 +3,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BUF_MODULE: &str = "buf.build/forgetaboutitapp/protobufs:v0.1.5";
+const BUF_MODULE: &str = "buf.build/forgetaboutitapp/protobufs:v0.1.6";
 
 fn collect_proto_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
     for entry in std::fs::read_dir(dir)? {
