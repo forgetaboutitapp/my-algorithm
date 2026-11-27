@@ -63,5 +63,6 @@ jobs:
           git -C _deploy config user.name "github-actions[bot]"
           git -C _deploy config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C _deploy add index.json
+          git -C _deploy add -- '*.wasm'
           git -C _deploy commit -m "Update scheduler index for ${GITHUB_REF_NAME}"
           git -C _deploy push origin HEAD:_deploy

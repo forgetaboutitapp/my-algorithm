@@ -2,6 +2,7 @@
 """Append a built scheduler WebAssembly module to the deployment index."""
 
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -18,6 +19,17 @@ def main() -> None:
     if not isinstance(schedulers, list):
         raise ValueError(f"{index_path} must contain a JSON array")
 
+    def save_wasm(data: bytes) -> str:
+        filename = f"{hashlib.sha256(data).hexdigest()}.wasm"
+        (index_path.parent / filename).write_bytes(data)
+        return filename
+
+    # Migrate existing entries from embedded base64 to content-addressed files.
+    for scheduler in schedulers:
+        if isinstance(scheduler, dict) and "data" in scheduler:
+            wasm_data = base64.b64decode(scheduler.pop("data"), validate=True)
+            scheduler["filename"] = save_wasm(wasm_data)
+
     previous_ids = [
         int(scheduler["version-id"])
         for scheduler in schedulers
@@ -26,6 +38,7 @@ def main() -> None:
     is_release = os.environ["GITHUB_REF_TYPE"] == "tag"
     version = os.environ["GITHUB_REF_NAME"] if is_release else os.environ["GITHUB_SHA"]
 
+    wasm_data = wasm_path.read_bytes()
     schedulers.append(
         {
             "version-id": max(previous_ids, default=0) + 1,
@@ -36,7 +49,7 @@ def main() -> None:
             "license": "AGPLv3.0",
             "source-url": "https://github.com/forgetaboutitapp/my-algorithm",
             "minimal-release-version": 0,
-            "data": base64.b64encode(wasm_path.read_bytes()).decode("ascii"),
+            "filename": save_wasm(wasm_data),
             "settings-schema": "",
             "settings-default-value": "",
         }
